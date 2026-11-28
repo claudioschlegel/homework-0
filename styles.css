@@ -282,3 +282,8 @@ details.fold[open] > summary::after { content: "－"; }
 .nt-table td, .nt-table th { padding: 6px 6px; }
 .track.nt { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
 .track.nt .fill { height: 100%; border-radius: 4px; }
+
+/* Targets */
+.focus-table input.focus-title { width: 100%; min-width: 220px; border: 1px solid transparent; background: transparent; font: inherit; color: inherit; padding: 4px 6px; border-radius: 6px; }
+.focus-table input.focus-title:hover, .focus-table input.focus-title:focus { border-color: var(--border); background: var(--surface); }
+.focus-table tr.muted input.focus-title { text-decoration: line-through; }

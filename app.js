@@ -409,6 +409,7 @@
         ${box("Expenses", esc(money(sp.total)), `${pct(inc.total ? sp.total / inc.total : NaN)} of income${nbTotal ? ` · normal month ${esc(money(nbTotal))}` : ""}`,
           (nbTotal ? `<div class="mini-bar"><div style="width:${Math.min(100, (sp.total / nbTotal) * 100)}%;background:${sp.total > nbTotal ? "var(--critical)" : "var(--s2)"}"></div></div><div class="hint ${sp.total > nbTotal ? "neg" : ""}" style="margin-top:-2px">${sp.total > nbTotal ? `${esc(money(sp.total - nbTotal))} over the normal month` : `${esc(money(nbTotal - sp.total))} left in the normal month`}${overCats.length ? ` · over: ${overCats.map(esc).join(", ")}` : ""}</div>` : "") + (catRows || '<p class="empty">No expenses yet.</p>'), '<a class="hint" href="#expenses">Details ›</a>')}
         ${box("Allocation", esc(money(al.total)), "Where the income was sent", allocList || '<p class="empty">Nothing allocated yet.</p>', '<a class="hint" href="#allocation">Details ›</a>')}
+        ${focusCard(k)}
         ${planCard(k)}
         <details class="card span-12 fold"><summary><h2>Monthly checklist</h2></summary>${checklist(k)}</details>
       </div>`;
@@ -905,6 +906,237 @@ ONE DECISION FOR NEXT MONTH
         </details>
       </div>`;
   };
+  // ---------- targets: monthly income targets per stream + monthly focus ----------
+  // Lives in S.income.targets[month][streamId] and S.income.focus[month] (synced with the income doc).
+  const FOCUS_GOALS = ["Cash", "Net worth", "Brand", "Other"];
+  const FOCUS_STATUS = ["Not started", "In progress", "Done", "Dropped"];
+  const PLAN_END = "2027-12";
+  function monthsRange(a, b) { const out = []; let k = a; while (k <= b && out.length < 60) { out.push(k); k = shiftMonth(k, 1); } return out; }
+
+  // First load: seed 2027 targets from November 2026 actuals and the 2027 execution plan.
+  function seedTargets(I) {
+    if (I.targetsSeeded) return false;
+    if (!I.streams.some((s) => s.id === "st_ara")) I.streams.push({ id: "st_ara", name: "Ara", group: "Cash cows", recurring: true, status: "Building" });
+    if (!I.streams.some((s) => s.id === "st_cmd")) I.streams.push({ id: "st_cmd", name: "Commando", group: "Cash cows", recurring: true, status: "Building" });
+    const base = Object.assign({}, I.entries["2026-11"] || {});
+    const calidris = { "2026-11": Math.round(+base.st5 || 192714), "2026-12": 193000, "2027-01": 260000, "2027-02": 330000, "2027-03": 400000, "2027-04": 480000, "2027-05": 560000 };
+    I.targets = I.targets || {};
+    monthsRange("2026-11", PLAN_END).forEach((k) => {
+      const t = {};
+      Object.keys(base).forEach((id) => { if (+base[id]) t[id] = k === "2026-11" ? +base[id] : Math.round(+base[id]); });
+      if (k > "2026-11" && !t.st18) t.st18 = 19400;          // BBVA Patrimonial ~6.5% a year on ~3.58M
+      t.st5 = k === "2026-11" ? (+base.st5 || 0) : (calidris[k] || 693000);                       // Calidris: +500K by June 2027
+      if (k >= "2027-02") t.st3 = 554000;                  // Podemos back-to-back: ~35M at 19%, first coupon Feb
+      if (k >= "2027-04") { t.st_ara = 250000; t.st_cmd = 200000; } // signed by 31 Mar, first invoices April
+      if (!I.targets[k]) I.targets[k] = t;
+    });
+    I.focus = I.focus || {};
+    const F = (title, goal, due) => ({ id: uid(), title, goal, due: due || "", status: "Not started" });
+    const seedFocus = {
+      "2026-11": { headline: "Set the walls: structure, collateral, pipeline", items: [
+        F("Calls to Cesar Catalán, René and Fernando", "Net worth", "2026-11-22"),
+        F("One-line pipeline for Ara, Commando, Calidris", "Cash", "2026-11-22"),
+        F("Choose collateral for the Podemos back-to-back", "Cash", "2026-11-30"),
+        F("Pick the two board targets", "Brand", "2026-11-30")] },
+      "2026-12": { headline: "Money to CH and the back-to-back on paper", items: [
+        F("MXN 12M landed in Switzerland", "Net worth", "2026-12-31"),
+        F("Three funding quotes and back-to-back term sheet agreed", "Cash", "2026-12-31"),
+        F("Ara and Commando proposals sent", "Cash", "2026-12-15"),
+        F("Structure session with Cesar Catalán held", "Net worth", "2026-12-05")] },
+      "2027-01": { headline: "Sign and launch", items: [
+        F("Podemos back-to-back signed and disbursed", "Cash", "2027-01-31"),
+        F("Patrimonial structure design memo signed", "Net worth", "2027-01-31"),
+        F("Pásalo entity and invoicing live; Bitline December P&L by day 10", "Cash", "2027-01-15"),
+        F("Positioning line tested on 10 people", "Brand", "2027-01-31")] },
+      "2027-02": { headline: "First coupon in, FinH into the structure", items: [
+        F("First Podemos coupon received (MXN 554K)", "Cash", "2027-02-28"),
+        F("FinH shares and note transfer filed", "Net worth", "2027-02-28"),
+        F("LP list at 30 names", "Net worth", "2027-02-14"),
+        F("New positioning live in bio and Foundations", "Brand", "2027-02-28")] },
+      "2027-03": { headline: "Close the cash cows", items: [
+        F("Ara signed and first invoice issued", "Cash", "2027-03-31"),
+        F("Commando signed and first invoice issued", "Cash", "2027-03-31"),
+        F("Pásalo: three paying clients", "Cash", "2027-03-31"),
+        F("SPV and credit vehicle rails mapped with counsel", "Net worth", "2027-03-31")] },
+    };
+    Object.keys(seedFocus).forEach((k) => { if (!I.focus[k]) I.focus[k] = seedFocus[k]; });
+    if (!+I.interestGoal || +I.interestGoal === 1500000) I.interestGoal = 2000000; // stated 2027 goal: MXN 2M a month of interest
+    I.targetsSeeded = true;
+    return true;
+  }
+  function targetOf(k, id) { return +(((S.income.targets || {})[k] || {})[id] || 0); }
+  function targetTotal(k) {
+    const t = (S.income.targets || {})[k] || {};
+    const by = { total: 0, groups: {}, has: Object.keys(t).some((id) => +t[id]) };
+    GROUPS.forEach((g) => (by.groups[g] = 0));
+    Object.keys(t).forEach((id) => { const st = S.income.streams.find((x) => x.id === id); if (!st || !+t[id]) return; by.total += +t[id]; by.groups[st.group] = (by.groups[st.group] || 0) + +t[id]; });
+    return by;
+  }
+
+  function targetsChart(endKey) {
+    const narrow = window.innerWidth < 640;
+    const allK = Object.keys(S.income.targets || {}).concat(Object.keys(S.income.entries || {})).sort();
+    const first = allK.find((k) => targetTotal(k).has || incomeTotal(k).has) || endKey;
+    let ks = monthsRange(first < shiftMonth(endKey, -12) ? shiftMonth(endKey, -12) : first, PLAN_END > endKey ? PLAN_END : endKey);
+    if (narrow && ks.length > 8) { const i = Math.max(0, ks.indexOf(endKey) - 2); ks = ks.slice(i, i + 8); }
+    const data = ks.map((k) => ({ k, a: incomeTotal(k).total, t: targetTotal(k).total, ai: incomeTotal(k).groups["Interests"] || 0, ti: targetTotal(k).groups["Interests"] || 0 }));
+    const goal = +S.income.goal || 0, ig = +S.income.interestGoal || 0;
+    const W = narrow ? 380 : 1040, H = narrow ? 250 : 290, L = narrow ? 54 : 70, B = 26, T = 18;
+    const max = niceMax(Math.max(goal, ...data.map((d) => Math.max(d.a, d.t))) * 1.05);
+    const plotH = H - B - T, plotW = W - L, step = plotW / ks.length, bw = Math.min(26, step - 10);
+    const y = (v) => T + plotH - (v / max) * plotH;
+    const cx = (i) => L + step * i + step / 2;
+    let g = "";
+    for (let i = 0; i <= 4; i++) { const v = (max / 4) * i; g += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--${i ? "grid" : "axis"})"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${esc(money(v, true))}</text>`; }
+    if (goal) g += `<line x1="${L}" x2="${W}" y1="${y(goal)}" y2="${y(goal)}" stroke="var(--ink)" stroke-dasharray="4 4"/><text x="${W - 4}" y="${y(goal) - 6}" text-anchor="end" style="fill:var(--ink)">Income goal ${esc(money(goal, true))}/mo</text>`;
+    if (ig) g += `<line x1="${L}" x2="${W}" y1="${y(ig)}" y2="${y(ig)}" stroke="var(--s3)" stroke-dasharray="2 4" stroke-width="1.5"/><text x="${W - 4}" y="${y(ig) - 6}" text-anchor="end" style="fill:var(--ink-2)">Interest goal ${esc(money(ig, true))}/mo</text>`;
+    data.forEach((d, i) => {
+      const x = cx(i) - bw / 2;
+      if (d.a > 0) { const h = y(0) - y(d.a); const hit = d.t ? d.a >= d.t - 1 : true; g += `<path d="${roundedTopBar(x, y(d.a), bw, h, 4)}" fill="${hit ? "var(--s1)" : "var(--s2)"}"/>`; }
+      g += `<text x="${cx(i)}" y="${H - 8}" text-anchor="middle" ${d.k === endKey ? 'style="fill:var(--ink);font-weight:600"' : ""}>${esc(monthLabel(d.k))}</text>`;
+    });
+    const line = (key, color, dash) => { const pts = data.map((d, i) => (d[key] ? `${cx(i)},${y(d[key])}` : null)); let p = "", seg = []; pts.forEach((pt) => { if (pt) seg.push(pt); else { if (seg.length) p += `<polyline points="${seg.join(" ")}" fill="none" stroke="${color}" stroke-width="2" ${dash ? 'stroke-dasharray="5 3"' : ""}/>`; seg = []; } }); if (seg.length) p += `<polyline points="${seg.join(" ")}" fill="none" stroke="${color}" stroke-width="2" ${dash ? 'stroke-dasharray="5 3"' : ""}/>`; return p; };
+    g += line("t", "var(--ink)") + line("ti", "var(--s3)", true);
+    data.forEach((d, i) => { if (d.t) g += `<circle cx="${cx(i)}" cy="${y(d.t)}" r="3" fill="var(--ink)"/>`; });
+    data.forEach((d, i) => {
+      g += `<rect x="${L + step * i}" y="${T}" width="${step}" height="${plotH}" fill="transparent" data-tip="<b>${esc(monthLabel(d.k))}</b><br>Target ${esc(money(d.t))}<br>Actual ${d.a ? esc(money(d.a)) : "–"}${d.t && d.a ? ` · ${pct(d.a / d.t)}` : ""}<br>Interest target ${esc(money(d.ti))}${d.ai ? ` · actual ${esc(money(d.ai))}` : ""}"/>`;
+    });
+    return `<div class="legend" style="flex-wrap:wrap"><span><i style="background:var(--s1)"></i>Actual, target hit</span><span><i style="background:var(--s2)"></i>Actual, below target</span><span><i style="background:var(--ink)"></i>Target</span><span><i style="background:var(--s3)"></i>Interest target</span></div>
+      <div><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Monthly income target vs actual">${g}</svg></div>`;
+  }
+
+  views.targets = () => {
+    const I = S.income, k = incomeMonthSafe();
+    if (seedTargets(I)) save();
+    const act = incomeTotal(k), tg = targetTotal(k);
+    const hit = tg.total ? act.total / tg.total : NaN;
+    const ai = act.groups["Interests"] || 0, ti = tg.groups["Interests"] || 0, ig = +I.interestGoal || 0;
+    const F = (I.focus || {})[k] || { headline: "", items: [] };
+    const done = F.items.filter((x) => x.status === "Done").length, live = F.items.filter((x) => x.status !== "Dropped").length;
+    const usd = (v) => `≈ USD ${Math.round(v / 18 / 1000).toLocaleString()}K`;
+    const tiles = [
+      ["Target · " + monthLabel(k), money(tg.total), tg.total ? usd(tg.total) : "No target set", ""],
+      ["Actual · " + monthLabel(k), money(act.total), act.has ? `${pct(hit)} of target` : "No income entered yet", act.has && tg.total ? (hit >= 1 ? "pos" : "neg") : ""],
+      ["Interest vs " + money(ig, true) + " goal", pct(ig ? ai / ig : NaN), `${money(ai)} actual · ${money(ti)} target`, ""],
+      ["Focus done", `${done} / ${live}`, F.headline ? esc(F.headline) : "Set this month's headline below", done === live && live ? "pos" : ""],
+    ];
+    const groupRows = GROUPS.map((g) => {
+      const list = I.streams.filter((s) => s.group === g && s.status !== "Archived");
+      const gt = tg.groups[g] || 0, ga = act.groups[g] || 0;
+      return `<tbody class="grp">
+        <tr class="grp-head"><th><i class="dot" style="background:${GROUP_COLOR[g]}"></i>${g}</th><th class="num">${esc(money(gt))}</th><th class="num">${ga ? esc(money(ga)) : ""}</th><th class="num ${ga >= gt - 1 ? "pos" : "neg"}">${(gt || ga) && act.has && Math.abs(ga - gt) >= 1 ? (ga - gt >= 0 ? "+" : "") + esc(money(ga - gt, true)) : ""}</th></tr>
+        ${list.map((s) => {
+          const t = targetOf(k, s.id), a = streamVal(k, s.id), d = a - t;
+          return `<tr><td>${esc(s.name)}${s.status !== "Live" ? ` <span class="tag">${esc(s.status)}</span>` : ""}</td>
+            <td class="num"><input class="amt-in" inputmode="decimal" data-target="${s.id}" value="${fmtInput(t)}" placeholder="0"></td>
+            <td class="num ${a ? "" : "muted"}">${a ? esc(money(a)) : "–"}</td>
+            <td class="num ${Math.abs(d) >= 1 ? (d >= 0 ? "pos" : "neg") : ""}">${act.has && Math.abs(d) >= 1 ? (d >= 0 ? "+" : "") + esc(money(d, true)) : act.has && (t || a) ? "✓" : ""}</td></tr>`;
+        }).join("")}
+      </tbody>`;
+    }).join("");
+    const opt = (arr, v) => arr.map((x) => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("");
+    const focusRows = F.items.map((x) => `<tr class="${x.status === "Done" ? "muted" : ""}">
+        <td><input class="focus-title" data-f-title="${x.id}" value="${esc(x.title)}" aria-label="Focus item"></td>
+        <td><select data-f-goal="${x.id}">${opt(FOCUS_GOALS, x.goal)}</select></td>
+        <td><input type="date" data-f-due="${x.id}" value="${esc(x.due || "")}"></td>
+        <td><select data-f-status="${x.id}">${opt(FOCUS_STATUS, x.status)}</select></td>
+        <td><button class="link" data-f-del="${x.id}" aria-label="Delete">✕</button></td></tr>`).join("");
+    return `
+      <h1>Targets</h1>
+      <p class="sub">Each month: what income should land, what actually landed, and the few things you focus on to close the gap. Actuals come from <a href="#income">Income</a>.</p>
+      <div class="month-nav"><button data-mnav="-1" aria-label="Previous month">‹</button><input type="month" class="mnav-in" value="${k}"><button data-mnav="1" aria-label="Next month">›</button></div>
+      <div class="grid">
+        ${tiles.map(([l, v, h, c]) => `<div class="card tile span-3"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="hint ${c}">${h}</div></div>`).join("")}
+        <div class="card span-12"><h2>Target vs actual, month by month</h2>${targetsChart(k)}</div>
+        <div class="card span-12"><div class="card-head"><h2>Focus · ${esc(monthLabel(k))}</h2><span><button id="fCopy">Carry open items to ${esc(monthLabel(shiftMonth(k, 1)))}</button></span></div>
+          <label class="f" style="max-width:none">Headline for the month<input id="fHead" value="${esc(F.headline || "")}" placeholder="The one thing this month is about"></label>
+          <div class="table-wrap"><table class="focus-table"><thead><tr><th>What we focus on</th><th>Goal</th><th>Due</th><th>Status</th><th></th></tr></thead>
+            <tbody>${focusRows || `<tr><td colspan="5" class="empty">No focus items yet.</td></tr>`}</tbody></table></div>
+          <form class="row" id="fAdd" style="margin-top:10px">
+            <label class="f" style="flex:2">New focus item<input name="title" required placeholder="Deliverable, owner, number"></label>
+            <label class="f">Goal<select name="goal">${opt(FOCUS_GOALS, "Cash")}</select></label>
+            <label class="f">Due<input type="date" name="due"></label>
+            <button>Add</button>
+          </form>
+          <label class="f" style="max-width:none;margin-top:10px">Month review: what worked, what slipped, what changes<textarea id="fReview" rows="3">${esc(F.review || "")}</textarea></label>
+        </div>
+        <div class="card span-12"><div class="card-head"><h2>Targets by stream · ${esc(monthLabel(k))}</h2>
+            <span><button id="tFwd">Apply to ${esc(monthLabel(shiftMonth(k, 1)))}–${esc(monthLabel(PLAN_END))}</button> <button class="primary" id="tSave">Save targets</button></span></div>
+          <div class="table-wrap"><table class="inc-table">
+            <thead><tr><th>Stream</th><th class="num">Target</th><th class="num">Actual</th><th class="num">Gap</th></tr></thead>
+            ${groupRows}
+            <tfoot><tr><th>Total</th><th class="num" id="tTotal">${esc(money(tg.total))}</th><th class="num">${act.has ? esc(money(act.total)) : "–"}</th><th class="num ${act.total >= tg.total ? "pos" : "neg"}">${act.has ? (act.total - tg.total >= 0 ? "+" : "") + esc(money(act.total - tg.total, true)) : ""}</th></tr></tfoot>
+          </table></div>
+          <p class="saved-note" id="tDirty" hidden>Unsaved changes</p>
+          <p class="hint">Seeded from November 2026 actuals and the 2027 plan: Podemos back-to-back MXN 554K a month from February, Calidris to MXN 693K by June, Ara MXN 250K and Commando MXN 200K from April. Human and Exitus move with commissions, so treat their targets as a floor to beat.</p>
+        </div>
+        <details class="card span-12 fold"><summary><h2>North stars</h2></summary>
+          <form class="row" id="nsForm">
+            <label class="f">Monthly income goal<input name="goal" inputmode="decimal" value="${I.goal || ""}"></label>
+            <label class="f">Monthly interest goal<input name="interestGoal" inputmode="decimal" value="${I.interestGoal || ""}"></label>
+            <button>Update</button>
+          </form>
+        </details>
+      </div>`;
+  };
+
+  let tgAbort = null;
+  function wireTargets() {
+    if (tgAbort) tgAbort.abort();
+    tgAbort = new AbortController();
+    const sig = { signal: tgAbort.signal };
+    const I = S.income, k = incomeMonthSafe();
+    I.focus = I.focus || {}; I.targets = I.targets || {};
+    const F = () => (I.focus[k] = I.focus[k] || { headline: "", items: [] });
+    let dirty = false;
+    const readTargets = () => { const t = {}; document.querySelectorAll("[data-target]").forEach((el) => { const v = num(el.value); if (v) t[el.dataset.target] = v; }); return t; };
+    const keep = () => { if (dirty) { I.targets[k] = readTargets(); dirty = false; } };
+    $("#view").addEventListener("input", (e) => {
+      if (e.target.dataset.target) { dirty = true; $("#tDirty").hidden = false; $("#tTotal").textContent = money(sum(Object.values(readTargets()))); }
+    }, sig);
+    $("#tSave").onclick = () => { keep(); I.targets[k] = readTargets(); commit(); };
+    $("#tFwd").onclick = () => {
+      const t = readTargets(); const ks = monthsRange(shiftMonth(k, 1), PLAN_END);
+      const btn = $("#tFwd");
+      if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.textContent = `Replace ${ks.length} months? Click again`; setTimeout(() => { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = `Apply to ${monthLabel(ks[0])}–${monthLabel(PLAN_END)}`; } }, 4000); return; }
+      I.targets[k] = t; ks.forEach((m) => (I.targets[m] = Object.assign({}, t))); dirty = false; commit();
+    };
+    $("#view").addEventListener("change", (e) => {
+      const t = e.target, d = t.dataset, item = (id) => F().items.find((x) => x.id === id);
+      if (d.fTitle) { keep(); item(d.fTitle).title = t.value.trim(); save(); }
+      if (d.fGoal) { keep(); item(d.fGoal).goal = t.value; save(); }
+      if (d.fDue) { keep(); item(d.fDue).due = t.value; save(); }
+      if (d.fStatus) { keep(); item(d.fStatus).status = t.value; commit(); }
+      if (t.id === "fHead") { keep(); F().headline = t.value.trim(); commit(); }
+      if (t.id === "fReview") { keep(); F().review = t.value; save(); }
+    }, sig);
+    $("#view").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-f-del],#fCopy"); if (!b) return;
+      if (b.dataset.fDel) { keep(); F().items = F().items.filter((x) => x.id !== b.dataset.fDel); commit(); }
+      if (b.id === "fCopy") {
+        keep(); const open = F().items.filter((x) => x.status === "Not started" || x.status === "In progress");
+        if (!open.length) { b.textContent = "Nothing open to carry"; return; }
+        const nk = shiftMonth(k, 1), N = (I.focus[nk] = I.focus[nk] || { headline: "", items: [] });
+        open.forEach((x) => { if (!N.items.some((y) => y.title === x.title)) N.items.push(Object.assign({}, x, { id: uid() })); });
+        commit(); const nb = $("#fCopy"); if (nb) nb.textContent = `${open.length} carried to ${monthLabel(nk)} ✓`;
+      }
+    }, sig);
+    $("#fAdd").onsubmit = (e) => { e.preventDefault(); keep(); const x = formData(e.target); F().items.push({ id: uid(), title: x.title.trim(), goal: x.goal, due: x.due, status: "Not started" }); commit(); };
+    $("#nsForm").onsubmit = (e) => { e.preventDefault(); keep(); const x = formData(e.target); I.goal = num(x.goal) || I.goal; I.interestGoal = num(x.interestGoal); commit(); };
+    window.onbeforeunload = () => { if (dirty) { keep(); save(); } };
+  }
+
+  // Dashboard card: this month's target, actual and focus.
+  function focusCard(k) {
+    const I = S.income; if (!I.targetsSeeded) return "";
+    const F = (I.focus || {})[k]; const tg = targetTotal(k), act = incomeTotal(k);
+    const items = F ? F.items.filter((x) => x.status !== "Dropped") : [];
+    const rows = items.map((x) => `<div class="kv check"><span><b class="status ${x.status === "Done" ? "ok" : ""}">${x.status === "Done" ? "✓" : x.status === "In progress" ? "◐" : "○"}</b> ${esc(x.title)}</span><span class="muted">${esc(x.goal)}${x.due ? " · " + esc(x.due.slice(5)) : ""}</span></div>`).join("");
+    return `<div class="card span-12"><div class="card-head"><h2>Focus · ${esc(monthLabel(k))}${F && F.headline ? ` <span class="muted" style="font-weight:400">· ${esc(F.headline)}</span>` : ""}</h2><a class="hint" href="#targets">Targets ›</a></div>
+      ${tg.total ? `<div class="hint" style="margin-bottom:6px">Income ${esc(money(act.total))} of ${esc(money(tg.total))} target (${pct(act.total / tg.total)})</div><div class="mini-bar"><div style="width:${Math.min(100, (act.total / tg.total) * 100)}%"></div></div>` : ""}
+      ${rows || '<p class="empty">No focus items for this month. Add them in Targets.</p>'}</div>`;
+  }
+
   function incomeMonthSafe() {
     if (/^\d{4}-\d{2}$/.test(incMonth)) return incMonth;
     const cur = lastMonths(1)[0], prev = shiftMonth(cur, -1);
@@ -1305,6 +1537,8 @@ Amounts are positive numbers without currency symbols. Do not invent items you c
       if (d.editNote) { const n = S.notes.find((a) => a.id === d.editNote); fill($("#noteForm"), { ...n, tags: (n.tags || []).join(", ") }); toggleLens(); }
     };
 
+    if (tgAbort && route !== "targets") { tgAbort.abort(); tgAbort = null; window.onbeforeunload = null; }
+    if (route === "targets") wireTargets();
     if (route === "income") wireIncome();
     if (route === "allocation") wireAllocation();
     if (route === "savings") wireSavings();
