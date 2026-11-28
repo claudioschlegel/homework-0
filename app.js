@@ -371,7 +371,7 @@
     const tileHtml = (name, v, hint, tilde) => `<div class="place"><div class="label">${esc(name)}</div><div class="pv">${tilde && v ? "~" : ""}${esc(money(v))}</div><div class="hint">${hint}</div></div>`;
     const placeTiles = tileHtml("Bank · BBVA", bbva + patri, `Available ${esc(money(bbva, true))} · Patrimonial ${esc(money(patri, true))} (6.5%)`)
       + tileHtml("Saldo", saldoAv + loans, `Available ${esc(money(saldoAv, true))}${loans ? ` · Loans out ${esc(money(loans, true))}` : ""}`)
-      + est.map((x) => tileHtml(x.name, x.v, x.est ? (x.v ? "estimate · no balance yet" : "no balance yet") : "balance entered", x.est)).join("")
+      + est.map((x) => tileHtml(x.name, x.v, x.est ? (x.v ? "estimate · no balance yet" : "no balance yet") : x.id === "trfcs" ? (cardEnvelope(k).nextTopUp ? `next top-up ${esc(money(cardEnvelope(k).nextTopUp, true))}` : "no top-up needed") : "balance entered", x.est)).join("")
       + (loggia ? tileHtml("Loggia", loggia, "holding company") : "");
     // 2. income
     const groups = GROUPS.filter((g) => inc.groups[g]).map((g) => `<div class="kv"><span><i class="dot" style="background:${GROUP_COLOR[g]}"></i>${esc(g)}</span><b>${esc(money(inc.groups[g]))}</b></div>`).join("");
@@ -1251,6 +1251,35 @@ ONE DECISION FOR NEXT MONTH
       <tfoot><tr><th>Total</th><th class="num">${esc(money(sp.total))}</th><th class="num">${esc(money(bt))}</th><th></th><th class="num ${sp.total > bt ? "neg" : "pos"}">${bt ? (sp.total > bt ? "+" + esc(money(sp.total - bt, true)) + " over" : esc(money(bt - sp.total, true)) + " left") : ""}</th></tr></tfoot></table></div>`;
   }
 
+  // TRF · CS card as an envelope: opening + top-ups − spending = closing; next top-up brings it back to the level.
+  const CARD_CATS = ["Shopping & clothing", "Restaurants & cafés", "Personal brand", "Health", "Housing", "Groceries & household", "Outings & kids", "Fuel"];
+  function cardEnvelope(k) {
+    const C = S.income.cardPlan || { level: 200000, min: 150000, max: 200000 };
+    const sv = (m) => (((S.income.savings || {})[m] || {}).trfcs || {});
+    const top = allocatedBy(k).sources.trfcs || 0, spent = monthSpend(k).sources.trfcs || 0;
+    const closingEntered = +sv(k).left || 0, prevEntered = +sv(shiftMonth(k, -1)).left || 0;
+    const opening = prevEntered || (closingEntered ? closingEntered - top + spent : 0);
+    const expected = opening + top - spent, closing = closingEntered || expected;
+    const B = S.income.catBudgets || {}, normal = sum(CARD_CATS, (c) => +B[c] || 0);
+    return { C, top, spent, opening, openingDerived: !prevEntered, expected, closing, closingEntered, gap: closingEntered ? closingEntered - expected : 0,
+      leftover: top - spent, nextTopUp: Math.max(0, C.level - closing), normal };
+  }
+  function cardCard(k) {
+    const e = cardEnvelope(k);
+    const kv = (l, v, h, cls) => `<div class="kv"><span>${l}${h ? `<div class="row-note">${h}</div>` : ""}</span><b class="${cls || ""}">${v}</b></div>`;
+    return `<div class="card span-12"><div class="card-head"><h2>TRF · CS card · ${esc(monthLabel(k))}</h2><span class="hint">Top up to ${esc(money(e.C.level, true))} each month</span></div>
+      <div class="plan-grid"><div>
+        ${kv("Opening balance", esc(money(e.opening)), e.openingDerived ? "worked out from this month's balance" : "")}
+        ${kv("+ Top-ups", esc(money(e.top)), "from Allocation · TRF · CS")}
+        ${kv("− Spent on the card", esc(money(e.spent)), `normal month ${esc(money(e.normal))}`, e.normal && e.spent > e.normal * 1.02 ? "neg" : "")}
+        ${kv("= Closing balance", esc(money(e.closing)), e.closingEntered ? (Math.abs(e.gap) > 1 ? `entered; ${esc(money(Math.abs(e.gap)))} ${e.gap < 0 ? "less than expected: card spending not logged yet" : "more than expected"}` : "entered, matches") : "expected, enter the real balance in Savings")}
+      </div><div>
+        ${kv("Left over this month", esc(money(e.leftover)), "top-ups − spending", e.leftover < 0 ? "neg" : "pos")}
+        ${kv(`Next top-up (to ${esc(money(e.C.level, true))})`, esc(money(e.nextTopUp)), e.nextTopUp ? "" : "none needed: the card is above the level")}
+        ${kv("Funding range", `${esc(money(e.C.min, true))}–${esc(money(e.C.max, true))}`, `normal card spending ${esc(money(e.normal, true))}`)}
+      </div></div></div>`;
+  }
+
   let nbEdit = false;
   views.expenses = () => {
     const k = incomeMonthSafe(), spend = monthSpend(k), bud = budgetBy(), al = allocatedBy(k);
@@ -1278,6 +1307,7 @@ ONE DECISION FOR NEXT MONTH
             <button class="primary">Add</button>
           </form>
         </div>
+        ${cardCard(k)}
         <div class="card span-12"><div class="card-head"><h2>Spending vs normal month</h2><span><button id="nbEdit">${nbEdit ? "Done" : "Edit targets"}</button>${nbEdit ? ' <button class="primary" id="nbSave">Save targets</button>' : ""}</span></div>
           <p class="sub" style="margin-bottom:8px">Targets for a normal month. Cards count as spent until their statements are logged.</p>
           ${normalTable(k, nbEdit)}
