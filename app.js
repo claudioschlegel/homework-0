@@ -381,6 +381,8 @@
     const top = cats.slice(0, 5), rest = sum(cats.slice(5), (c) => c[1]);
     const catRows = top.map(([c, v]) => `<div class="kv"><span class="${pend.has(c) ? "muted" : ""}">${esc(c)}</span><b>${esc(money(v))}</b></div>`).join("")
       + (rest ? `<div class="kv"><span class="muted">${cats.length - 5} more</span><b>${esc(money(rest))}</b></div>` : "");
+    const NB = I.catBudgets || {}, nbTotal = sum(Object.values(NB), (v) => +v || 0);
+    const overCats = Object.keys(NB).filter((c) => (sp.cats[c] || 0) > (+NB[c] || 0) + Math.max(500, (+NB[c] || 0) * 0.02));
     // 4. allocation
     const AC = { "Bank · BBVA": "var(--s1)", "TRF cards": "var(--s2)", "Cash": "var(--s4)", "Payments": "var(--s5)", "Operating costs": "#6250d6", "Savings": "var(--s3)" };
     const allocRows = Object.keys(al.groups).filter((g) => al.groups[g] > 0).sort((a, b) => al.groups[b] - al.groups[a]);
@@ -404,8 +406,8 @@
         </div>
         ${box("Income", esc(money(inc.total)), `${pct(goal ? inc.total / goal : NaN)} of the ${esc(money(goal, true))} goal · interest ${pct(I.interestGoal ? (inc.groups["Interests"] || 0) / I.interestGoal : NaN)} of ${esc(money(I.interestGoal || 0, true))}`,
           `<div class="mini-bar"><div style="width:${goal ? Math.min(100, (inc.total / goal) * 100) : 0}%"></div></div>${groups}`, '<a class="hint" href="#income">Details ›</a>')}
-        ${box("Expenses", esc(money(sp.total)), `${pct(inc.total ? sp.total / inc.total : NaN)} of income${sp.pending.some((x) => x.kind === "card") ? " · cards counted as spent until statements" : ""}`,
-          catRows || '<p class="empty">No expenses yet.</p>', '<a class="hint" href="#expenses">Details ›</a>')}
+        ${box("Expenses", esc(money(sp.total)), `${pct(inc.total ? sp.total / inc.total : NaN)} of income${nbTotal ? ` · normal month ${esc(money(nbTotal))}` : ""}`,
+          (nbTotal ? `<div class="mini-bar"><div style="width:${Math.min(100, (sp.total / nbTotal) * 100)}%;background:${sp.total > nbTotal ? "var(--critical)" : "var(--s2)"}"></div></div><div class="hint ${sp.total > nbTotal ? "neg" : ""}" style="margin-top:-2px">${sp.total > nbTotal ? `${esc(money(sp.total - nbTotal))} over the normal month` : `${esc(money(nbTotal - sp.total))} left in the normal month`}${overCats.length ? ` · over: ${overCats.map(esc).join(", ")}` : ""}</div>` : "") + (catRows || '<p class="empty">No expenses yet.</p>'), '<a class="hint" href="#expenses">Details ›</a>')}
         ${box("Allocation", esc(money(al.total)), "Where the income was sent", allocList || '<p class="empty">Nothing allocated yet.</p>', '<a class="hint" href="#allocation">Details ›</a>')}
         ${planCard(k)}
         <details class="card span-12 fold"><summary><h2>Monthly checklist</h2></summary>${checklist(k)}</details>
@@ -998,6 +1000,26 @@ ONE DECISION FOR NEXT MONTH
     window.onbeforeunload = () => { if (dirty) { saveAct(); save(); } };
   }
 
+  // Normal month: a target per category. Compares the month's spending (cards counted as spent until detailed).
+  function normalTable(k, editable) {
+    const B = S.income.catBudgets || {}, sp = spendFull(k);
+    const keys = [...new Set(Object.keys(B).concat(Object.keys(sp.cats)))].filter((c) => B[c] || sp.cats[c] > 0)
+      .sort((a, b) => (B[b] || 0) - (B[a] || 0) || (sp.cats[b] || 0) - (sp.cats[a] || 0));
+    const bt = sum(Object.values(B), (v) => +v || 0);
+    if (!bt && !editable) return "";
+    const rows = keys.map((c) => {
+      const a = sp.cats[c] || 0, b = +B[c] || 0, tol = Math.max(500, b * 0.02);
+      const over = b ? a > b + tol : a > 5000, near = b && Math.abs(a - b) <= tol, r = b ? Math.min(1, a / b) : 1;
+      return `<tr><td>${esc(c)}</td><td class="num">${esc(money(a))}</td><td class="num muted">${editable ? `<input class="amt-in" inputmode="decimal" data-cb="${esc(c)}" value="${fmtInput(b)}" placeholder="0">` : (b ? esc(money(b)) : "–")}</td>
+        <td style="width:28%"><div class="track nt"><div class="fill" style="width:${r * 100}%;background:${over ? "var(--critical)" : "var(--s2)"}"></div></div></td>
+        <td class="num ${over ? "neg" : "muted"}">${b ? (over ? "+" + esc(money(a - b, true)) + " over" : near ? "on target" : esc(money(b - a, true)) + " left") : a ? "no target" : ""}</td></tr>`;
+    }).join("");
+    return `<div class="table-wrap"><table class="nt-table"><thead><tr><th>Category</th><th class="num">Spent</th><th class="num">Normal</th><th></th><th class="num"></th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><th>Total</th><th class="num">${esc(money(sp.total))}</th><th class="num">${esc(money(bt))}</th><th></th><th class="num ${sp.total > bt ? "neg" : "pos"}">${bt ? (sp.total > bt ? "+" + esc(money(sp.total - bt, true)) + " over" : esc(money(bt - sp.total, true)) + " left") : ""}</th></tr></tfoot></table></div>`;
+  }
+
+  let nbEdit = false;
   views.expenses = () => {
     const k = incomeMonthSafe(), spend = monthSpend(k), bud = budgetBy(), al = allocatedBy(k);
     const cats = [...new Set(S.transactions.filter((t) => t.kind === "expense").map((t) => t.category).filter(Boolean).concat(CAT_SUGGEST))];
@@ -1023,6 +1045,11 @@ ONE DECISION FOR NEXT MONTH
             <label class="f">Category<input name="category" list="catList" placeholder="Pick or type new" required><datalist id="catList">${cats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
             <button class="primary">Add</button>
           </form>
+        </div>
+        <div class="card span-12"><div class="card-head"><h2>Spending vs normal month</h2><span><button id="nbEdit">${nbEdit ? "Done" : "Edit targets"}</button>${nbEdit ? ' <button class="primary" id="nbSave">Save targets</button>' : ""}</span></div>
+          <p class="sub" style="margin-bottom:8px">Targets for a normal month. Cards count as spent until their statements are logged.</p>
+          ${normalTable(k, nbEdit)}
+          ${nbEdit ? `<form class="row" id="nbAdd" style="margin-top:10px"><label class="f">Category<input name="c" list="catList" required></label><label class="f">Normal per month<input name="v" inputmode="decimal" required></label><button>Add</button></form>` : ""}
         </div>
         <div class="card span-6"><h2>By category</h2>${catRows.length ? barList(catRows, spend.total) : '<p class="empty">No expenses yet.</p>'}</div>
         <div class="card span-6"><h2>By account: spent vs sent</h2>${srcRows || '<p class="empty">No budgets yet.</p>'}</div>
@@ -1289,6 +1316,10 @@ Amounts are positive numbers without currency symbols. Do not invent items you c
         const f = $("#exForm"); if (f) { f.from.value = x.from; f.date.value = x.date; f.desc.focus(); }
       };
       $("#csvIn").onchange = (e) => readFile(e.target.files[0], importCsv);
+      $("#nbEdit").onclick = () => { nbEdit = !nbEdit; render(); };
+      const readCb = () => { const B = Object.assign({}, S.income.catBudgets || {}); document.querySelectorAll("[data-cb]").forEach((el) => { const v = num(el.value); if (v) B[el.dataset.cb] = v; else delete B[el.dataset.cb]; }); return B; };
+      if ($("#nbSave")) $("#nbSave").onclick = () => { S.income.catBudgets = readCb(); nbEdit = false; commit(); };
+      if ($("#nbAdd")) $("#nbAdd").onsubmit = (e) => { e.preventDefault(); const x = formData(e.target); const B = readCb(); B[x.c.trim()] = num(x.v); S.income.catBudgets = B; commit(); };
     }
     if (route === "wealth") {
       $("#accForm").onsubmit = (e) => {

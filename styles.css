@@ -279,3 +279,6 @@ details.fold[open] > summary::after { content: "－"; }
 .plan-row .hint { color: var(--muted); font-size: 12px; margin-top: 3px; }
 .plan-row .status { margin-left: 4px; }
 @media (max-width: 640px) { .plan-grid { grid-template-columns: 1fr; } }
+.nt-table td, .nt-table th { padding: 6px 6px; }
+.track.nt { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
+.track.nt .fill { height: 100%; border-radius: 4px; }
