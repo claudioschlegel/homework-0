@@ -924,7 +924,8 @@ ONE DECISION FOR NEXT MONTH
     monthsRange("2026-11", PLAN_END).forEach((k) => {
       const t = {};
       Object.keys(base).forEach((id) => { if (+base[id]) t[id] = k === "2026-11" ? +base[id] : Math.round(+base[id]); });
-      if (k > "2026-11" && !t.st18) t.st18 = 19400;          // BBVA Patrimonial ~6.5% a year on ~3.58M
+      if (k > "2026-11" && !t.st18) t.st18 = 19400;
+      if (k > "2026-11") t.st8 = 50000;                    // Luel varies month to month; target 50K          // BBVA Patrimonial ~6.5% a year on ~3.58M
       t.st5 = k === "2026-11" ? (+base.st5 || 0) : (calidris[k] || 693000);                       // Calidris: +500K by June 2027
       if (k >= "2027-02") t.st3 = 554000;                  // Podemos back-to-back: ~35M at 19%, first coupon Feb
       if (k >= "2027-04") { t.st_ara = 250000; t.st_cmd = 200000; } // signed by 31 Mar, first invoices April
