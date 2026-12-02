@@ -142,10 +142,13 @@
   ];
   // Balance of a place: what was entered, or for cards and cash an estimate (sent this month − logged spending).
   function placeValue(k, pl) {
-    const r = ((S.income.savings || {})[k] || {})[pl.id] || {};
+    const SV = S.income.savings || {}, r = (SV[k] || {})[pl.id] || {};
     if (+r.left) return { v: +r.left, est: false, note: r.note || "" };
-    if (pl.spend) { const v = (allocatedBy(k).sources[pl.spend] || 0) - (monthSpend(k).sources[pl.spend] || 0); return { v: Math.max(0, v), est: true, note: "" }; }
-    return { v: 0, est: false, note: r.note || "" };
+    // nothing entered this month: start from the last month that has a balance
+    let prev = 0, from = "";
+    for (let m = shiftMonth(k, -1), i = 0; i < 12; m = shiftMonth(m, -1), i++) { const x = (SV[m] || {})[pl.id]; if (x && +x.left) { prev = +x.left; from = m; break; } }
+    if (pl.spend) { const v = prev + (allocatedBy(k).sources[pl.spend] || 0) - (monthSpend(k).sources[pl.spend] || 0); return { v: Math.max(0, v), est: true, note: from ? `${monthLabel(from)} balance + top-ups − spending` : "" }; }
+    return { v: prev, est: false, carried: !!from, note: from ? `as of ${monthLabel(from)}` : r.note || "" };
   }
   const CAT_SUGGEST = ["Household", "Food & dining", "Family", "Health", "Transport", "Travel", "Shopping", "Team", "Services", "Taxes", "Interest & fees", "Giving", "Other"];
   const expMonth = (t) => t.month || ym(t.date);
