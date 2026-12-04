@@ -128,6 +128,7 @@
     { id: "cash", name: "Cash", groups: ["Cash"] },
     { id: "loggia", name: "Loggia", groups: ["Payments", "Operating costs"] },
     { id: "saldo", name: "Saldo" },
+    { id: "amex", name: "Amex" },
     { id: "other", name: "Other" },
   ];
   const PLACES = [
