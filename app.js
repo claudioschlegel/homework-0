@@ -137,6 +137,7 @@
     { id: "patrimonial", name: "BBVA Patrimonial", hint: "Short-term liquidity funds, about 6.5% a year. Invested, but can be withdrawn quickly.", tag: "invested · 6.5%" },
     { id: "saldo", name: "Saldo", hint: "Your running Saldo balance (Quantamex ledger)." },
     { id: "loans", name: "Loans out", hint: "Money lent that will be paid back. Still yours, just not available.", locked: true },
+    { id: "efex", name: "Efex debt (Loggia)", hint: "Debt investment in Efex Pay, lent through Loggia. Still yours and earning, but not available until it is repaid.", tag: "invested · debt", locked: true },
     { id: "trfcs", name: "TRF · CS", hint: "Card for daily expenses. Enter the card balance; until then it is estimated.", spend: "trfcs" },
     { id: "trfrv", name: "TRF · RV", hint: "Regina's card. Enter the card balance; until then it is estimated.", spend: "trfrv" },
     { id: "cash", name: "Cash", hint: "Cash on hand. Enter it; until then it is estimated.", spend: "cash" },
@@ -144,7 +145,7 @@
   // Balance of a place: what was entered, or for cards and cash an estimate (sent this month − logged spending).
   function placeValue(k, pl) {
     const SV = S.income.savings || {}, r = (SV[k] || {})[pl.id] || {};
-    if (+r.left) return { v: +r.left, est: false, note: r.note || "" };
+    if (+r.left || r.zero) return { v: +r.left || 0, est: false, note: r.note || "" };
     // nothing entered this month: start from the last month that has a balance
     let prev = 0, from = "";
     for (let m = shiftMonth(k, -1), i = 0; i < 12; m = shiftMonth(m, -1), i++) { const x = (SV[m] || {})[pl.id]; if (x && +x.left) { prev = +x.left; from = m; break; } }
@@ -366,16 +367,17 @@
     const inc = incomeTotal(k), al = allocatedBy(k), sp = spendFull(k), goal = +I.goal || 0;
     // 1. where the money sits: Bank = BBVA account + Patrimonial; Saldo = available + loans it funded
     const pv = (id) => placeValue(k, PLACES.find((p) => p.id === id));
-    const bbva = pv("bbva").v, patri = pv("patrimonial").v, saldoAv = pv("saldo").v, loans = pv("loans").v, loggia = pv("loggia").v;
+    const bbva = pv("bbva").v, patri = pv("patrimonial").v, saldoAv = pv("saldo").v, loans = pv("loans").v, loggia = pv("loggia").v, efex = pv("efex").v;
     const est = ["trfcs", "trfrv", "cash"].map((id) => ({ id, name: PLACES.find((p) => p.id === id).name, ...pv(id) }));
-    const total = bbva + patri + saldoAv + loans + loggia + sum(est.filter((x) => !x.est), (x) => x.v);
+    const total = bbva + patri + saldoAv + loans + loggia + efex + sum(est.filter((x) => !x.est), (x) => x.v);
     const estimated = sum(est.filter((x) => x.est), (x) => x.v);
-    const available = total - loans;
+    const available = total - loans - efex;
     const Y = I.yearEnd || {};
     const tileHtml = (name, v, hint, tilde) => `<div class="place"><div class="label">${esc(name)}</div><div class="pv">${tilde && v ? "~" : ""}${esc(money(v))}</div><div class="hint">${hint}</div></div>`;
     const placeTiles = tileHtml("Bank · BBVA", bbva + patri, `Available ${esc(money(bbva, true))} · Patrimonial ${esc(money(patri, true))} (6.5%)`)
       + tileHtml("Saldo", saldoAv + loans, `Available ${esc(money(saldoAv, true))}${loans ? ` · Loans out ${esc(money(loans, true))}` : ""}`)
       + est.map((x) => tileHtml(x.name, x.v, x.est ? (x.v ? "estimate · no balance yet" : "no balance yet") : x.id === "trfcs" ? (cardEnvelope(k).nextTopUp ? `next top-up ${esc(money(cardEnvelope(k).nextTopUp, true))}` : "no top-up needed") : "balance entered", x.est)).join("")
+      + (efex ? tileHtml("Efex debt", efex, "invested via Loggia · not available until repaid") : "")
       + (loggia ? tileHtml("Loggia", loggia, "holding company") : "");
     // 2. income
     const groups = GROUPS.filter((g) => inc.groups[g]).map((g) => `<div class="kv"><span><i class="dot" style="background:${GROUP_COLOR[g]}"></i>${esc(g)}</span><b>${esc(money(inc.groups[g]))}</b></div>`).join("");
@@ -403,7 +405,7 @@
           <div class="places">${placeTiles}</div>
           <div class="totals">
             <div><div class="label">Total you have</div><div class="big">${esc(money(total))}</div>${estimated ? `<div class="hint">+ ~${esc(money(estimated))} on cards and cash (estimate)</div>` : ""}</div>
-            <div><div class="label">Available</div><div class="tv">${esc(money(available))}</div><div class="hint">Bank + Saldo, without loans</div></div>
+            <div><div class="label">Available</div><div class="tv">${esc(money(available))}</div><div class="hint">Bank + Saldo, without loans${efex ? " or Efex" : ""}</div></div>
             <div><div class="label">Loans coming in</div><div class="tv">${esc(money(loans))}</div><div class="hint">Lent from Saldo, to be repaid</div></div>
             ${Y.low ? `<div><div class="label">Year-end target</div><div class="tv ${total >= Y.low ? "pos" : ""}">${esc(money(Y.low, true))}–${esc(money(Y.high, true))}</div><div class="hint">${total >= Y.low ? `Reached ${esc(money(Y.low, true))} · ${esc(money(Math.max(0, Y.high - total)))} to ${esc(money(Y.high, true))}` : `${esc(money(Y.low - total))} to go`}</div></div>` : ""}
           </div>
@@ -423,7 +425,7 @@
   function planCard(k) {
     const P = S.income.plan; if (!P || !P.ch) return "";
     const pv = (id) => placeValue(k, PLACES.find((p) => p.id === id));
-    const bbva = pv("bbva").v, patri = pv("patrimonial").v, saldo = pv("saldo").v, loans = pv("loans").v, trf = pv("trfcs");
+    const bbva = pv("bbva").v, patri = pv("patrimonial").v, saldo = pv("saldo").v, loans = pv("loans").v, trf = pv("trfcs"), efex = pv("efex").v;
     const have = bbva + patri + saldo + loans + (trf.est ? 0 : trf.v);
     const needed = P.ch + P.saldo + P.trfcs + P.bbva;
     const gap = Math.max(0, needed - have);
@@ -453,7 +455,7 @@
       </div>
       <div class="totals">
         <div><div class="label">Needed by ${esc(P.date)}</div><div class="tv">${esc(money(needed))}</div><div class="hint">CH ${esc(money(P.ch, true))} + Saldo + TRF + BBVA</div></div>
-        <div><div class="label">Have now</div><div class="tv">${esc(money(have))}</div><div class="hint">incl. ${esc(money(loans, true))} Bitline owes you</div></div>
+        <div><div class="label">Have now</div><div class="tv">${esc(money(have))}</div><div class="hint">incl. ${esc(money(loans, true))} Bitline owes you${efex ? ` · plus ${esc(money(efex, true))} already invested in Efex` : ""}</div></div>
         <div><div class="label">Gap</div><div class="tv ${gap ? "neg" : "pos"}">${esc(money(gap))}</div><div class="hint">${months ? `${esc(money(per))} to keep per month (${months} months)` : ""}</div></div>
         <div><div class="label">Kept in ${esc(monthLabel(cur))}</div><div class="tv">${esc(money(left))}</div><div class="hint">Income − expenses so far</div></div>
       </div></div>`;
